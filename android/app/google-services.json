@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "303143043838",
+    "project_id": "rutacity",
+    "storage_bucket": "rutacity.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:303143043838:android:ca40379971258e4d6c9baf",
+        "android_client_info": {
+          "package_name": "rutacity.gs"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "303143043838-v3tgb75b3137kc80pdod5m6p5nrp5rv9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAYFchIp-K3oBO5fWy8vsAFF522KG6_adk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "303143043838-fsj48cg3irlreocia9n13ija11f1vghq.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "303143043838-6neeqqg5l4b7htfkhgr1jkcr22kks7nn.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "rutacity.gs"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
