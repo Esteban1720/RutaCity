@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:rutacity/src/config/app_routes.dart';
 import 'package:rutacity/src/services/auth_service.dart';
 
 class LoginScreens extends StatefulWidget {
@@ -39,8 +38,9 @@ class _LoginScreensState extends State<LoginScreens> {
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  Color.fromARGB(255, 249, 249, 249),
-                  Color.fromARGB(255, 255, 225, 182),
+                  // color superior (azul claro)
+                  Color.fromARGB(255, 255, 255, 255),
+                  Color.fromARGB(255, 25, 65, 166),
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -175,7 +175,7 @@ class _LoginScreensState extends State<LoginScreens> {
                                   onPressed: () {
                                     Navigator.of(
                                       context,
-                                    ).pushNamed(AppRoutes.register);
+                                    ).pushNamed('/register');
                                   },
                                   child: const Text(
                                     'Regristrarse',
@@ -210,7 +210,7 @@ class _LoginScreensState extends State<LoginScreens> {
       }
 
       final response = await http.post(
-        Uri.parse('http://192.168.100.55:3000/api/usuarios/refresh'),
+        Uri.parse('${AuthService.backend}/api/usuarios/refresh'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'token': refreshTokenGuardado}),
       );
@@ -239,7 +239,7 @@ class _LoginScreensState extends State<LoginScreens> {
 
     try {
       final response = await http.post(
-        Uri.parse('http://192.168.100.55:3000/api/usuarios/login'),
+        Uri.parse('${AuthService.backend}/api/usuarios/login'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'email': emailController.text,
@@ -276,13 +276,13 @@ class _LoginScreensState extends State<LoginScreens> {
         if (data['usuario']['tipo_de_usuario'] == 'administrador') {
           Navigator.pushNamedAndRemoveUntil(
             context,
-            AppRoutes.homeAdministrador,
+            '/home_administrador',
             (route) => false,
           );
         } else {
           Navigator.pushNamedAndRemoveUntil(
             context,
-            AppRoutes.homeConductor,
+            '/home_conductor',
             (route) => false,
           );
         }

@@ -1,14 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart' as geo;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:rutacity/src/components/dialogos_administrador.dart';
 import 'package:rutacity/src/components/endrawer_menu.dart';
-import 'package:rutacity/src/config/app_routes.dart';
 import 'package:rutacity/src/services/apis_service.dart';
-
 import 'package:rutacity/src/services/auth_service.dart';
 
 class HomeAdministrador extends StatefulWidget {
@@ -23,6 +23,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
   // Identificadores usados por Mapbox para registrar iconos y capas.
   static const String _ubicacionSourceId = "ubicacion-source";
   static const String _ubicacionLayerId = "ubicacion-layer";
+  static const String _ubicacionPulseLayerId = "ubicacion-pulse-layer";
   List<Point> puntosRuta = [];
   MapboxMap? mapboxMap;
   final controller = DraggableScrollableController();
@@ -39,11 +40,20 @@ class _HomeAdministradorState extends State<HomeAdministrador>
   String? _vehiculoPresionadoId;
   String? _vehiculoIconoPresionadoId;
   StreamSubscription<geo.Position>? _posicionSubscription;
+  Timer? _ubicacionPulseTimer;
+  double _ubicacionPulsePhase = 0.0;
   bool _mapaCentradoEnUbicacion = false;
   bool _isMovingMap = false;
   List<Map<String, dynamic>> rutas = [];
   String tipoLista = "rutas";
   List<Map<String, dynamic>> vehiculos = [];
+  bool _ubicacionEnCurso = false;
+
+  bool get _isMapSupported {
+    return !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+  }
 
   @override
   void initState() {
@@ -55,9 +65,19 @@ class _HomeAdministradorState extends State<HomeAdministrador>
         draggablePrincipal("buscar");
       }
     });
+
+    // Actualizar filtrado en tiempo real cuando cambia el texto de búsqueda
+    searchController.addListener(() {
+      if (mounted) setState(() {});
+    });
+
     _cargarUsuarioRapido();
-    cargarUsuario();
-    cargarRutas();
+    _inicializarPantalla();
+  }
+
+  Future<void> _inicializarPantalla() async {
+    await cargarUsuario();
+    await cargarRutas();
   }
 
   @override
@@ -71,8 +91,17 @@ class _HomeAdministradorState extends State<HomeAdministrador>
         .bottom;
     if (bottom > 0 && searchFocus.hasFocus) {
       draggablePrincipal("teclado_abierto");
-    } else if (bottom == 0 && searchFocus.hasFocus) {
-      draggablePrincipal("teclado_cerrado");
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Cuando regresa del background (ej: después de cambiar permisos de ubicación)
+      // Reintentar iniciar la ubicación
+      if (!_ubicacionEnCurso) {
+        _iniciarUbicacionTiempoReal();
+      }
     }
   }
 
@@ -81,6 +110,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
     WidgetsBinding.instance.removeObserver(this);
     _cameraMoveDebounce?.cancel();
     _posicionSubscription?.cancel();
+    _ubicacionPulseTimer?.cancel();
     searchFocus.dispose();
     searchController.dispose();
     controllerUsuario.dispose();
@@ -99,6 +129,24 @@ class _HomeAdministradorState extends State<HomeAdministrador>
 
   @override
   Widget build(BuildContext context) {
+    final query = searchController.text.trim().toLowerCase();
+    final List<Map<String, dynamic>> filteredRutas = query.isEmpty
+        ? rutas
+        : rutas.where((r) {
+            final nombre = (r['nombre_ruta'] ?? '').toString().toLowerCase();
+            return nombre.contains(query);
+          }).toList();
+    final List<Map<String, dynamic>> filteredVehiculos = query.isEmpty
+        ? vehiculos
+        : vehiculos.where((v) {
+            final placa = (v['placa'] ?? '').toString().toLowerCase();
+            final marca = (v['marca'] ?? '').toString().toLowerCase();
+            final modelo = (v['modelo'] ?? '').toString().toLowerCase();
+            return placa.contains(query) ||
+                marca.contains(query) ||
+                modelo.contains(query);
+          }).toList();
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -113,28 +161,41 @@ class _HomeAdministradorState extends State<HomeAdministrador>
               onTap: () {
                 searchFocus.unfocus();
               },
-              child: MapWidget(
-                styleUri: MapboxStyles.STANDARD,
+              child: _isMapSupported
+                  ? MapWidget(
+                      styleUri: MapboxStyles.OUTDOORS,
 
-                onMapCreated: (map) async {
-                  mapboxMap = map;
+                      onMapCreated: (map) async {
+                        mapboxMap = map;
 
-                  await Future<void>.delayed(const Duration(milliseconds: 250));
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 250),
+                        );
 
-                  if (!mounted || mapboxMap == null) return;
+                        if (!mounted || mapboxMap == null) return;
 
-                  _iniciarUbicacionTiempoReal();
-                },
+                        _iniciarUbicacionTiempoReal();
+                      },
 
-                onTapListener: (context) async {
-                  final punto = context.point;
-                  await agregarPunto(punto);
-                },
+                      onTapListener: (context) async {
+                        final punto = context.point;
+                        await agregarPunto(punto);
+                      },
 
-                onCameraChangeListener: (event) {
-                  draggablePrincipal("mover_mapa");
-                },
-              ),
+                      onCameraChangeListener: (event) {
+                        draggablePrincipal("mover_mapa");
+                      },
+                    )
+                  : Container(
+                      color: const Color.fromARGB(255, 235, 242, 250),
+                      child: const Center(
+                        child: Text(
+                          'Mapa no disponible en esta plataforma.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 16, color: Colors.black54),
+                        ),
+                      ),
+                    ),
             ),
 
             // BOTONES AGREGAR Y ELIMINAR (Esquina superior derecha)
@@ -246,11 +307,11 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                         colors: [
                           ui.Color.fromARGB(
                             255,
-                            255,
-                            255,
-                            255,
+                            25,
+                            65,
+                            166,
                           ), // color superior (azul claro)
-                          ui.Color.fromARGB(197, 255, 225, 182),
+                          ui.Color.fromARGB(197, 207, 142, 104),
                         ],
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
@@ -277,7 +338,12 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                               decoration: BoxDecoration(
                                 color: _isDraggingIndicator
                                     ? const ui.Color.fromARGB(255, 6, 190, 129)
-                                    : const ui.Color.fromARGB(255, 99, 98, 98),
+                                    : const ui.Color.fromARGB(
+                                        255,
+                                        250,
+                                        249,
+                                        249,
+                                      ),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
@@ -305,18 +371,18 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                           hintStyle: TextStyle(
                                             color: const ui.Color.fromARGB(
                                               255,
-                                              51,
-                                              51,
-                                              51,
+                                              255,
+                                              251,
+                                              251,
                                             ),
                                           ),
                                           prefixIcon: const Icon(
                                             Icons.search,
                                             color: ui.Color.fromARGB(
                                               255,
-                                              110,
-                                              109,
-                                              109,
+                                              255,
+                                              254,
+                                              254,
                                             ),
                                           ),
                                           enabledBorder: OutlineInputBorder(
@@ -326,9 +392,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                             borderSide: const BorderSide(
                                               color: ui.Color.fromARGB(
                                                 255,
-                                                143,
-                                                142,
-                                                142,
+                                                246,
+                                                245,
+                                                245,
                                               ), // color blanco cuando no tiene focus
                                               width: 2,
                                             ),
@@ -340,9 +406,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                             borderSide: const BorderSide(
                                               color: ui.Color.fromARGB(
                                                 255,
-                                                133,
-                                                131,
-                                                131,
+                                                255,
+                                                255,
+                                                255,
                                               ), // color blanco cuando tiene focus
                                               width: 2,
                                             ),
@@ -354,9 +420,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                             borderSide: const BorderSide(
                                               color: ui.Color.fromARGB(
                                                 255,
-                                                121,
-                                                119,
-                                                119,
+                                                255,
+                                                255,
+                                                255,
                                               ), // color por defecto
                                               width: 2,
                                             ),
@@ -365,9 +431,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                         style: const TextStyle(
                                           color: ui.Color.fromARGB(
                                             255,
-                                            119,
-                                            117,
-                                            117,
+                                            249,
+                                            248,
+                                            248,
                                           ),
                                         ),
                                       ),
@@ -429,191 +495,223 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                 ),
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    children: [
-                                      const SizedBox(width: 10),
+                                  child: Builder(
+                                    builder: (context) {
+                                      final bool esRutas = tipoLista == "rutas";
+                                      final bool esVehiculos =
+                                          tipoLista == "vehiculos";
 
-                                      // Botón Rutas
-                                      OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          side: const BorderSide(
-                                            color: ui.Color.fromARGB(
-                                              255,
-                                              133,
-                                              130,
-                                              130,
-                                            ),
-                                            width: 2,
-                                          ),
-                                          backgroundColor: Colors.transparent,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              20,
-                                            ),
-                                          ),
-                                        ),
-                                        onPressed: () {
-                                          cargarRutas();
-                                        },
-                                        child: const Text(
-                                          "Rutas",
-                                          style: TextStyle(
-                                            color: ui.Color.fromARGB(
-                                              255,
-                                              119,
-                                              117,
-                                              117,
-                                            ),
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                      ),
+                                      return Row(
+                                        children: [
+                                          const SizedBox(width: 10),
 
-                                      const SizedBox(width: 10),
-
-                                      // Botón Vehículos
-                                      OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          side: const BorderSide(
-                                            color: ui.Color.fromARGB(
-                                              255,
-                                              124,
-                                              124,
-                                              124,
-                                            ),
-                                            width: 2,
-                                          ),
-                                          backgroundColor: Colors.transparent,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              20,
-                                            ),
-                                          ),
-                                        ),
-                                        onPressed: () {
-                                          cargarVehiculos();
-                                        },
-                                        child: const Text(
-                                          "Vehículos",
-                                          style: TextStyle(
-                                            color: ui.Color.fromARGB(
-                                              255,
-                                              129,
-                                              127,
-                                              127,
-                                            ),
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-
-                                      Material(
-                                        color: Colors
-                                            .transparent, // necesario para que se vea el splash
-                                        child: InkWell(
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ), // coincide con tu Container
-                                          splashColor: Colors.blue.withValues(
-                                            alpha: 0.3,
-                                          ),
-                                          // color del efecto
-                                          highlightColor: Colors.blue
-                                              .withValues(
-                                                alpha: 0.1,
-                                              ), // efecto al presionar
-                                          onTap: () {
-                                            DialogosAdministrador
-                                                .mostrarCrearVehiculo(
-                                                  context,
-                                                ).then((data) async {
-                                                  if (data == null) return;
-                                                  if (!context.mounted) return;
-                                                  final scaffoldMessenger =
-                                                      ScaffoldMessenger.of(
-                                                        context,
-                                                      );
-
-                                                  final placaValida = RegExp(
-                                                    r'^[A-Z]{3}-?\d{3}$',
-                                                  ).hasMatch(data.placa);
-
-                                                  if (data.placa.isEmpty) {
-                                                    scaffoldMessenger.showSnackBar(
-                                                      const SnackBar(
-                                                        content: Text(
-                                                          "La placa es obligatoria.",
-                                                        ),
+                                          // Botón Rutas
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              side: BorderSide(
+                                                color: esRutas
+                                                    ? const ui.Color.fromARGB(
+                                                        255,
+                                                        97,
+                                                        151,
+                                                        111,
+                                                      )
+                                                    : const ui.Color.fromARGB(
+                                                        255,
+                                                        255,
+                                                        254,
+                                                        254,
                                                       ),
-                                                    );
-                                                    return;
-                                                  }
-
-                                                  if (!placaValida) {
-                                                    scaffoldMessenger.showSnackBar(
-                                                      const SnackBar(
-                                                        content: Text(
-                                                          "La placa debe tener formato ABC-123 o ABC123.",
-                                                        ),
-                                                      ),
-                                                    );
-                                                    return;
-                                                  }
-
-                                                  final response =
-                                                      await ApiService.crearCarro(
-                                                        placa: data.placa,
-                                                        marca: data.marca,
-                                                        modelo: data.modelo,
-                                                      );
-
-                                                  if (!mounted) return;
-
-                                                  if (response.statusCode == 201) {
-                                                    await cargarVehiculos();
-                                                    if (mounted) {
-                                                      setState(() {
-                                                        tipoLista = "vehiculos";
-                                                      });
-                                                    }
-                                                    scaffoldMessenger.showSnackBar(
-                                                      const SnackBar(
-                                                        content: Text(
-                                                          "VehÃ­culo creado correctamente.",
-                                                        ),
-                                                      ),
-                                                    );
-                                                  } else {
-                                                    scaffoldMessenger.showSnackBar(
-                                                      SnackBar(
-                                                        content: Text(
-                                                          "No se pudo crear el vehÃ­culo: ${response.body}",
-                                                        ),
-                                                      ),
-                                                    );
-                                                  }
-                                                });
-                                          },
-                                          child: Container(
-                                            height: 40,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
+                                                width: 2,
+                                              ),
+                                              backgroundColor: esRutas
+                                                  ? const ui.Color.fromARGB(
+                                                      255,
+                                                      97,
+                                                      151,
+                                                      111,
+                                                    )
+                                                  : Colors.transparent,
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
                                             ),
-                                            decoration: BoxDecoration(
-                                              border: Border.all(
-                                                color: const ui.Color.fromARGB(
+                                            onPressed: () {
+                                              mostrarRutas();
+                                            },
+                                            child: Text(
+                                              "Rutas",
+                                              style: TextStyle(
+                                                color: esRutas
+                                                    ? Colors.white
+                                                    : const ui.Color.fromARGB(
+                                                        255,
+                                                        7,
+                                                        7,
+                                                        7,
+                                                      ),
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+
+                                          const SizedBox(width: 10),
+
+                                          // Botón Vehículos
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              side: BorderSide(
+                                                color: esVehiculos
+                                                    ? const ui.Color.fromARGB(
+                                                        255,
+                                                        97,
+                                                        151,
+                                                        111,
+                                                      )
+                                                    : const ui.Color.fromARGB(
+                                                        255,
+                                                        251,
+                                                        250,
+                                                        250,
+                                                      ),
+                                                width: 2,
+                                              ),
+                                              backgroundColor: esVehiculos
+                                                  ? const ui.Color.fromARGB(
+                                                      255,
+                                                      97,
+                                                      151,
+                                                      111,
+                                                    )
+                                                  : Colors.transparent,
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                            ),
+                                            onPressed: () {
+                                              mostrarVehiculos();
+                                            },
+                                            child: Text(
+                                              "Vehículos",
+                                              style: TextStyle(
+                                                color: esVehiculos
+                                                    ? Colors.white
+                                                    : const ui.Color.fromARGB(
+                                                        255,
+                                                        0,
+                                                        0,
+                                                        0,
+                                                      ),
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              side: const BorderSide(
+                                                color: ui.Color.fromARGB(
                                                   255,
-                                                  128,
-                                                  126,
-                                                  126,
+                                                  255,
+                                                  255,
+                                                  255,
                                                 ),
                                                 width: 2,
                                               ),
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                              color: Colors.transparent,
+                                              backgroundColor:
+                                                  const ui.Color.fromARGB(
+                                                    0,
+                                                    217,
+                                                    255,
+                                                    4,
+                                                  ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 10,
+                                                  ),
                                             ),
+                                            onPressed: () {
+                                              DialogosAdministrador.mostrarCrearVehiculo(
+                                                context,
+                                              ).then((data) async {
+                                                if (data == null) return;
+                                                if (!context.mounted) return;
+                                                final scaffoldMessenger =
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    );
+
+                                                final placaValida = RegExp(
+                                                  r'^[A-Z]{3}-?\d{3}$',
+                                                ).hasMatch(data.placa);
+
+                                                if (data.placa.isEmpty) {
+                                                  scaffoldMessenger.showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        "La placa es obligatoria.",
+                                                      ),
+                                                    ),
+                                                  );
+                                                  return;
+                                                }
+
+                                                if (!placaValida) {
+                                                  scaffoldMessenger.showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        "La placa debe tener formato ABC-123 o ABC123.",
+                                                      ),
+                                                    ),
+                                                  );
+                                                  return;
+                                                }
+
+                                                final response =
+                                                    await ApiService.crearCarro(
+                                                      placa: data.placa,
+                                                      marca: data.marca,
+                                                      modelo: data.modelo,
+                                                    );
+
+                                                if (!mounted) return;
+
+                                                if (response.statusCode ==
+                                                        201 ||
+                                                    response.statusCode ==
+                                                        200) {
+                                                  await cargarVehiculos();
+                                                  if (mounted) {
+                                                    setState(() {
+                                                      tipoLista = "vehiculos";
+                                                    });
+                                                  }
+                                                  scaffoldMessenger.showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        "Vehi­culo creado correctamente.",
+                                                      ),
+                                                    ),
+                                                  );
+                                                } else {
+                                                  scaffoldMessenger.showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        "No se pudo crear el vehÃ­culo: ${response.body}",
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              });
+                                            },
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               mainAxisAlignment:
@@ -631,25 +729,25 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                                     fontSize: 14,
                                                     color: ui.Color.fromARGB(
                                                       255,
-                                                      30,
-                                                      141,
-                                                      95,
+                                                      249,
+                                                      249,
+                                                      249,
                                                     ),
                                                   ),
                                                 ),
                                               ],
                                             ),
                                           ),
-                                        ),
-                                      ),
-                                    ],
+                                        ],
+                                      );
+                                    },
                                   ),
                                 ),
                               ),
                               //  Lista directa sin FutureBuilder - se actualiza al instante
                               (tipoLista == "rutas"
-                                      ? rutas.isEmpty
-                                      : vehiculos.isEmpty)
+                                      ? filteredRutas.isEmpty
+                                      : filteredVehiculos.isEmpty)
                                   ? Padding(
                                       padding: const EdgeInsets.all(16.0),
                                       child: Text(
@@ -667,11 +765,11 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                       physics:
                                           const NeverScrollableScrollPhysics(),
                                       itemCount: tipoLista == "rutas"
-                                          ? rutas.length
-                                          : vehiculos.length,
+                                          ? filteredRutas.length
+                                          : filteredVehiculos.length,
                                       itemBuilder: (context, index) {
                                         if (tipoLista == "rutas") {
-                                          final ruta = rutas[index];
+                                          final ruta = filteredRutas[index];
                                           final rutaId =
                                               ruta["id"]?.toString() ??
                                               ruta["nombre_ruta"]?.toString() ??
@@ -682,13 +780,30 @@ class _HomeAdministradorState extends State<HomeAdministrador>
 
                                           return Material(
                                             color: _rutaPresionadaId == rutaId
-                                                ? Colors.black12
+                                                ? const ui.Color.fromARGB(
+                                                    31,
+                                                    251,
+                                                    247,
+                                                    247,
+                                                  )
                                                 : Colors.transparent,
                                             child: InkWell(
                                               borderRadius:
                                                   BorderRadius.circular(16),
-                                              splashColor: Colors.black12,
-                                              highlightColor: Colors.black12,
+                                              splashColor:
+                                                  const ui.Color.fromARGB(
+                                                    31,
+                                                    214,
+                                                    210,
+                                                    210,
+                                                  ),
+                                              highlightColor:
+                                                  const ui.Color.fromARGB(
+                                                    31,
+                                                    238,
+                                                    226,
+                                                    226,
+                                                  ),
                                               onTap: () async {
                                                 await _onRutaTap(ruta);
                                               },
@@ -724,7 +839,8 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                             ),
                                           );
                                         } else {
-                                          final vehiculo = vehiculos[index];
+                                          final vehiculo =
+                                              filteredVehiculos[index];
                                           final vehiculoId =
                                               vehiculo["id"]?.toString() ??
                                               vehiculo["placa"]?.toString() ??
@@ -734,13 +850,17 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                                             color:
                                                 _vehiculoPresionadoId ==
                                                     vehiculoId
-                                                ? Colors.black12
+                                                ? const ui.Color.fromARGB(
+                                                    31,
+                                                    255,
+                                                    253,
+                                                    253,
+                                                  )
                                                 : Colors.transparent,
                                             child: InkWell(
                                               borderRadius:
                                                   BorderRadius.circular(16),
-                                              splashColor: Colors.black12,
-                                              highlightColor: Colors.black12,
+
                                               onTap: () async {
                                                 await _onVehiculoTap(vehiculo);
                                               },
@@ -834,11 +954,11 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                           colors: [
                             ui.Color.fromARGB(
                               255,
-                              82,
-                              82,
-                              82,
+                              25,
+                              65,
+                              166,
                             ), // color superior (azul claro)
-                            ui.Color.fromARGB(255, 255, 225, 182),
+                            ui.Color.fromARGB(255, 207, 142, 104),
                           ],
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
@@ -848,151 +968,152 @@ class _HomeAdministradorState extends State<HomeAdministrador>
                           BoxShadow(blurRadius: 10, color: Colors.black26),
                         ],
                       ),
-                      child: Column(
-                        children: [
-                          // HEADER FIJO (Avatar, Nombre, Email, X)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              left: 12,
-                              right: 4,
-                              top: 8,
-                              bottom: 8,
-                            ),
-                            child: Row(
-                              children: [
-                                // Avatar
-                                CircleAvatar(
-                                  backgroundImage: usuario != null
-                                      ? NetworkImage(usuario!["foto"])
-                                      : null,
-                                  radius: 28,
-                                ),
-                                const SizedBox(width: 12),
-                                // Nombre y Email
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        usuario?["nombre"] ?? "Usuario",
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 40,
-                                          fontWeight: FontWeight.bold,
-                                          height: 1.0,
-                                        ),
-                                      ),
-
-                                      Text(
-                                        usuario?["email"] ??
-                                            "email@example.com",
-                                        style: TextStyle(
-                                          fontSize: 19,
-                                          color: const ui.Color.fromARGB(
-                                            255,
-                                            153,
-                                            153,
-                                            153,
-                                          ),
-                                          height: 1.0,
-                                        ),
-                                      ),
-                                    ],
+                      child: CustomScrollView(
+                        controller: scrollController,
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                left: 12,
+                                right: 4,
+                                top: 8,
+                                bottom: 8,
+                              ),
+                              child: Row(
+                                children: [
+                                  // Avatar
+                                  CircleAvatar(
+                                    backgroundImage: usuario != null
+                                        ? NetworkImage(usuario!["foto"])
+                                        : null,
+                                    radius: 28,
                                   ),
-                                ),
-                                // Botón X (compacto)
-                                GestureDetector(
-                                  onTap: () {
-                                    controllerUsuario.animateTo(
-                                      0.0,
-                                      duration: const Duration(
-                                        milliseconds: 300,
-                                      ),
-                                      curve: Curves.easeOut,
-                                    );
-                                  },
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      border: Border.all(
-                                        color: Colors.grey,
-                                        width: 2,
-                                      ),
-                                      borderRadius: BorderRadius.circular(13),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          blurRadius: 1,
-                                          color: Colors.black26,
+                                  const SizedBox(width: 12),
+                                  // Nombre y Email
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          usuario?["nombre"] ?? "Usuario",
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 40,
+                                            fontWeight: FontWeight.bold,
+                                            height: 1.0,
+                                          ),
+                                        ),
+
+                                        Text(
+                                          usuario?["email"] ??
+                                              "email@example.com",
+                                          style: TextStyle(
+                                            fontSize: 19,
+                                            color: const ui.Color.fromARGB(
+                                              255,
+                                              153,
+                                              153,
+                                              153,
+                                            ),
+                                            height: 1.0,
+                                          ),
                                         ),
                                       ],
                                     ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(8),
-                                      child: Icon(
-                                        Icons.close,
-                                        size: 30,
-                                        color: Colors.grey[600],
+                                  ),
+                                  // Botón X (compacto)
+                                  GestureDetector(
+                                    onTap: () {
+                                      controllerUsuario.animateTo(
+                                        0.0,
+                                        duration: const Duration(
+                                          milliseconds: 300,
+                                        ),
+                                        curve: Curves.easeOut,
+                                      );
+                                    },
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                          color: Colors.grey,
+                                          width: 2,
+                                        ),
+                                        borderRadius: BorderRadius.circular(13),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            blurRadius: 1,
+                                            color: Colors.black26,
+                                          ),
+                                        ],
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(8),
+                                        child: Icon(
+                                          Icons.close,
+                                          size: 30,
+                                          color: Colors.grey[600],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                          // CONTENIDO SCROLLEABLE (Menú)
-                          Expanded(
-                            child: ListView(
-                              controller: scrollController,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 0,
+
+                          SliverList(
+                            delegate: SliverChildListDelegate([
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 0,
+                                ),
+                                child: Column(
+                                  children: [
+                                    ListTile(
+                                      visualDensity: VisualDensity.compact,
+                                      title: const Text(
+                                        "Editar perfil",
+                                        style: TextStyle(color: Colors.white),
+                                      ),
+                                      onTap: () async {
+                                        final actualizado = await Navigator.of(
+                                          context,
+                                        ).pushNamed('/editarperfil');
+
+                                        if (actualizado == true && mounted) {
+                                          await cargarUsuario();
+                                        }
+                                      },
+                                    ),
+                                    ListTile(
+                                      visualDensity: VisualDensity.compact,
+                                      leading: Image.asset(
+                                        'assets/icon/cerrar.png',
+                                        width: 24,
+                                        height: 24,
+                                      ),
+                                      title: const Text(
+                                        'Cerrar Sesión',
+                                        style: TextStyle(color: Colors.white),
+                                      ),
+                                      onTap: () async {
+                                        // Limpiar tokens y cache de usuario
+                                        await AuthService.limpiarSesion();
+                                        if (!context.mounted) return;
+                                        Navigator.of(
+                                          context,
+                                        ).pushNamedAndRemoveUntil(
+                                          '/auth',
+                                          (route) => false,
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
                               ),
-                              children: [
-                                ListTile(
-                                  visualDensity: VisualDensity.compact,
-                                  title: const Text(
-                                    "Editar perfil",
-                                    style: TextStyle(color: Colors.white),
-                                  ),
-                                  onTap: () {
-                                    Navigator.of(
-                                      context,
-                                    ).pushNamed(AppRoutes.editarPerfil);
-                                  },
-                                ),
-                                ListTile(
-                                  visualDensity: VisualDensity.compact,
-                                  title: const Text(
-                                    "Menu 1",
-                                    style: TextStyle(color: Colors.white),
-                                  ),
-                                  onTap: () {},
-                                ),
-                                ListTile(
-                                  visualDensity: VisualDensity.compact,
-                                  leading: Image.asset(
-                                    'assets/icon/cerrar.png',
-                                    width: 24,
-                                    height: 24,
-                                  ),
-                                  title: const Text(
-                                    'Cerrar Sesión',
-                                    style: TextStyle(color: Colors.white),
-                                  ),
-                                  onTap: () async {
-                                    // Limpiar tokens guardados
-                                    await AuthService.limpiarTokens();
-                                    if (!context.mounted) return;
-                                    Navigator.of(
-                                      context,
-                                    ).pushNamedAndRemoveUntil(
-                                      AppRoutes.auth,
-                                      (route) => false,
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
+                            ]),
                           ),
                         ],
                       ),
@@ -1003,7 +1124,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
           ],
         ),
 
-        endDrawer: EndrawerMenu(),
+        endDrawer: EndrawerMenu(usuario: usuario),
       ),
     );
   }
@@ -1037,6 +1158,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
             content: Text(
               "Activa la ubicación del dispositivo para usar el mapa en tiempo real.",
             ),
+            duration: Duration(seconds: 5),
           ),
         );
       }
@@ -1056,6 +1178,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
             content: Text(
               "La app necesita permiso de ubicación para mostrar tu posición.",
             ),
+            duration: Duration(seconds: 5),
           ),
         );
       }
@@ -1071,6 +1194,8 @@ class _HomeAdministradorState extends State<HomeAdministrador>
     final permisosOk = await _asegurarPermisosUbicacion();
     if (!permisosOk) return;
 
+    _ubicacionEnCurso = true;
+
     try {
       final posicionInicial = await geo.Geolocator.getCurrentPosition(
         locationSettings: const geo.LocationSettings(
@@ -1082,16 +1207,24 @@ class _HomeAdministradorState extends State<HomeAdministrador>
       debugPrint("No se pudo obtener la ubicación inicial: $e");
     }
 
+    // Cancelar suscripción anterior si existe
     await _posicionSubscription?.cancel();
+
     _posicionSubscription =
         geo.Geolocator.getPositionStream(
           locationSettings: const geo.LocationSettings(
             accuracy: geo.LocationAccuracy.high,
             distanceFilter: 3,
           ),
-        ).listen((posicion) async {
-          await _actualizarUbicacionEnMapa(posicion);
-        });
+        ).listen(
+          (posicion) async {
+            await _actualizarUbicacionEnMapa(posicion);
+          },
+          onError: (e) {
+            debugPrint("Error en stream de ubicación: $e");
+            _ubicacionEnCurso = false;
+          },
+        );
   }
 
   Future<void> _actualizarUbicacionEnMapa(geo.Position posicion) async {
@@ -1117,6 +1250,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
         "data",
         jsonEncode(geoJson),
       );
+      await _asegurarCapaPulso(mapboxMap!);
     } catch (_) {
       await mapboxMap!.style.addSource(
         GeoJsonSource(id: _ubicacionSourceId, data: jsonEncode(geoJson)),
@@ -1128,11 +1262,17 @@ class _HomeAdministradorState extends State<HomeAdministrador>
           sourceId: _ubicacionSourceId,
           circleColor: const Color.fromARGB(255, 38, 125, 255).toARGB32(),
           circleRadius: 8.0,
-          circleStrokeColor: const Color.fromARGB(255, 255, 255, 255).toARGB32(),
+          circleStrokeColor: const Color.fromARGB(
+            255,
+            255,
+            255,
+            255,
+          ).toARGB32(),
           circleStrokeWidth: 2.0,
           circleOpacity: 0.95,
         ),
       );
+      await _asegurarCapaPulso(mapboxMap!);
     }
 
     if (!_mapaCentradoEnUbicacion) {
@@ -1146,6 +1286,54 @@ class _HomeAdministradorState extends State<HomeAdministrador>
         ),
       );
     }
+  }
+
+  Future<void> _asegurarCapaPulso(MapboxMap mapa) async {
+    try {
+      await mapa.style.addLayer(
+        CircleLayer(
+          id: _ubicacionPulseLayerId,
+          sourceId: _ubicacionSourceId,
+          circleColor: const Color.fromARGB(255, 41, 128, 255).toARGB32(),
+          circleRadius: 14.0,
+          circleOpacity: 0.5,
+        ),
+      );
+    } catch (_) {
+      // Si ya existe, ignorar
+    }
+
+    if (_ubicacionPulseTimer != null) return;
+
+    _ubicacionPulseTimer = Timer.periodic(const Duration(milliseconds: 180), (
+      timer,
+    ) async {
+      if (mapboxMap == null) {
+        timer.cancel();
+        _ubicacionPulseTimer = null;
+        return;
+      }
+
+      _ubicacionPulsePhase += 0.35;
+      final ratio = (sin(_ubicacionPulsePhase) + 1) / 2;
+      final radius = ui.lerpDouble(10.0, 26.0, ratio)!;
+      final opacity = ui.lerpDouble(0.6, 0.0, ratio)!;
+
+      try {
+        await mapa.style.setStyleLayerProperty(
+          _ubicacionPulseLayerId,
+          'circle-radius',
+          radius,
+        );
+        await mapa.style.setStyleLayerProperty(
+          _ubicacionPulseLayerId,
+          'circle-opacity',
+          opacity,
+        );
+      } catch (_) {
+        // Ignorar errores de runtime
+      }
+    });
   }
 
   Future<void> dibujarMarcadores() async {
@@ -1188,7 +1376,12 @@ class _HomeAdministradorState extends State<HomeAdministrador>
           ],
           circleColor: const Color.fromARGB(255, 35, 179, 84).toARGB32(),
           circleRadius: 7.0,
-          circleStrokeColor: const Color.fromARGB(255, 255, 255, 255).toARGB32(),
+          circleStrokeColor: const Color.fromARGB(
+            255,
+            255,
+            255,
+            255,
+          ).toARGB32(),
           circleStrokeWidth: 2.0,
           circleOpacity: 0.95,
         ),
@@ -1206,7 +1399,12 @@ class _HomeAdministradorState extends State<HomeAdministrador>
           ],
           circleColor: const Color.fromARGB(255, 221, 62, 50).toARGB32(),
           circleRadius: 7.0,
-          circleStrokeColor: const Color.fromARGB(255, 255, 255, 255).toARGB32(),
+          circleStrokeColor: const Color.fromARGB(
+            255,
+            255,
+            255,
+            255,
+          ).toARGB32(),
           circleStrokeWidth: 2.0,
           circleOpacity: 0.95,
         ),
@@ -1234,7 +1432,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
     if (mapboxMap == null || puntosRuta.length < 2) return;
 
     try {
-      final geometry = await ApiService.getRutaMapbox(
+      final geometry = await ApiService.getRutaDesdeCalles(
         origenLng: puntosRuta.first.coordinates.lng.toDouble(),
         origenLat: puntosRuta.first.coordinates.lat.toDouble(),
         destinoLng: puntosRuta.last.coordinates.lng.toDouble(),
@@ -1243,8 +1441,22 @@ class _HomeAdministradorState extends State<HomeAdministrador>
 
       _rutaGeoJson = {"type": "Feature", "geometry": geometry};
     } catch (e) {
-      debugPrint("Error obteniendo ruta real: $e");
+      debugPrint("Error obteniendo ruta con calles API: $e");
       _rutaGeoJson = null;
+      await _renderizarRutaGeoJson({
+        "type": "Feature",
+        "geometry": {"type": "LineString", "coordinates": []},
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "No se pudo construir una ruta valida con las calles disponibles.",
+            ),
+          ),
+        );
+      }
+      return;
     }
 
     final geoJson = generarGeoJson();
@@ -1287,7 +1499,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
         throw Exception("La ruta no tiene geometría válida.");
       }
 
+      _actualizarPuntosInicioYFinDesdeGeometry(geometry);
       _rutaGeoJson = {"type": "Feature", "geometry": geometry};
+      await dibujarMarcadores();
       await _renderizarRutaGeoJson(_rutaGeoJson!);
       _centrarCamaraEnRuta(geometry);
 
@@ -1304,6 +1518,45 @@ class _HomeAdministradorState extends State<HomeAdministrador>
         context,
       ).showSnackBar(SnackBar(content: Text("Error mostrando ruta: $e")));
     }
+  }
+
+  void _actualizarPuntosInicioYFinDesdeGeometry(Map<String, dynamic> geometry) {
+    final coordinates = geometry["coordinates"];
+    if (coordinates is! List || coordinates.length < 2) return;
+
+    final inicio = coordinates.first;
+    final fin = coordinates.last;
+
+    if (inicio is! List ||
+        fin is! List ||
+        inicio.length < 2 ||
+        fin.length < 2) {
+      return;
+    }
+
+    final nuevosPuntos = [
+      Point(
+        coordinates: Position(
+          (inicio[0] as num).toDouble(),
+          (inicio[1] as num).toDouble(),
+        ),
+      ),
+      Point(
+        coordinates: Position(
+          (fin[0] as num).toDouble(),
+          (fin[1] as num).toDouble(),
+        ),
+      ),
+    ];
+
+    if (mounted) {
+      setState(() {
+        puntosRuta = nuevosPuntos;
+      });
+      return;
+    }
+
+    puntosRuta = nuevosPuntos;
   }
 
   Future<void> _onRutaTap(
@@ -1509,7 +1762,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
 
     final response = await ApiService.guardarRuta(
       nombre: nombre,
-      geometry: Map<String, dynamic>.from(shape["geometry"]),
+      shape: Map<String, dynamic>.from(shape["geometry"]),
     );
 
     debugPrint('Respuesta: ${response.statusCode}');
@@ -1595,11 +1848,14 @@ class _HomeAdministradorState extends State<HomeAdministrador>
     }
   }
 
-  void mostrarDialogoGuardarRuta() {
-    DialogosAdministrador.mostrarGuardarRuta(context).then((nombre) {
-      if (nombre == null || nombre.isEmpty) return;
-      guardarRuta(nombre);
-    });
+  Future<void> mostrarDialogoGuardarRuta() async {
+    searchFocus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    final nombre = await DialogosAdministrador.mostrarGuardarRuta(context);
+    if (!mounted || nombre == null || nombre.isEmpty) return;
+
+    await guardarRuta(nombre);
   }
 
   Future<void> eliminarPuntos() async {
@@ -1663,11 +1919,7 @@ class _HomeAdministradorState extends State<HomeAdministrador>
 
     if (data == null) {
       if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          AppRoutes.auth,
-          (route) => false,
-        );
+        Navigator.pushNamedAndRemoveUntil(context, '/auth', (route) => false);
       }
       return;
     }
@@ -1677,9 +1929,35 @@ class _HomeAdministradorState extends State<HomeAdministrador>
     });
   }
 
+  Future<void> mostrarRutas() async {
+    if (mounted) {
+      setState(() {
+        tipoLista = "rutas";
+      });
+    }
+
+    if (rutas.isEmpty) {
+      await cargarRutas();
+    }
+  }
+
+  Future<void> mostrarVehiculos() async {
+    if (mounted) {
+      setState(() {
+        tipoLista = "vehiculos";
+      });
+    }
+
+    if (vehiculos.isEmpty) {
+      await cargarVehiculos();
+    }
+  }
+
   Future<void> cargarRutas() async {
     try {
       final data = await ApiService.getRutas();
+      debugPrint("Cantidad de rutas cargadas: ${data.length}");
+
       if (mounted) {
         setState(() {
           rutas = data;
@@ -1688,6 +1966,12 @@ class _HomeAdministradorState extends State<HomeAdministrador>
       }
     } catch (e) {
       debugPrint("Error cargando rutas: $e");
+
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text("Error cargando rutas: $e")));
+      }
     }
   }
 
@@ -1708,6 +1992,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
   Future<void> mostrarDetalleVehiculo(String id) async {
     try {
       final vehiculo = await ApiService.getVehiculoDetalle(id);
+
+      // Nota: la monitorización en tiempo real de recorridos (punto morado)
+      // fue removida del administrador. No se inicia seguimiento aquí.
 
       if (!mounted) return;
 
@@ -1751,13 +2038,15 @@ class _HomeAdministradorState extends State<HomeAdministrador>
           await cargarVehiculos();
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("VehÃ­culo actualizado correctamente.")),
+            const SnackBar(
+              content: Text("Vehi­culo actualizado correctamente."),
+            ),
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                "No se pudo actualizar el vehÃ­culo: ${response.body}",
+                "No se pudo actualizar el vehiculo: ${response.body}",
               ),
             ),
           );
@@ -1797,6 +2086,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
     }
   }
 
+  // Seguimiento en tiempo real de recorridos (punto morado) eliminado
+  // en la vista de administrador. Las funciones relacionadas fueron removidas.
+
   void draggablePrincipal(String accion, {DragUpdateDetails? details}) {
     const double tamanoPanelColapsado = 0.2;
     const double tamanoPanelExpandido = 0.8;
@@ -1827,18 +2119,6 @@ class _HomeAdministradorState extends State<HomeAdministrador>
         });
         break;
 
-      case "teclado_cerrado":
-        Future.delayed(const Duration(milliseconds: 50), () {
-          if (!mounted) return;
-
-          controller.animateTo(
-            tamanoPanelColapsado,
-            duration: duracionAnimacionPanel,
-            curve: Curves.easeOut,
-          );
-        });
-        break;
-
       case "volver":
         if (!searchFocus.hasFocus) return;
 
@@ -1854,7 +2134,9 @@ class _HomeAdministradorState extends State<HomeAdministrador>
       case "mover_mapa":
         if (_isMovingMap || !mounted) return;
 
-        final debeColapsar = searchFocus.hasFocus || controller.size > 0.25;
+        if (searchFocus.hasFocus) return;
+
+        final debeColapsar = controller.size > 0.25;
         if (!debeColapsar) return;
 
         _cameraMoveDebounce?.cancel();
@@ -1862,7 +2144,6 @@ class _HomeAdministradorState extends State<HomeAdministrador>
           if (!mounted || _isMovingMap) return;
 
           _isMovingMap = true;
-          searchFocus.unfocus();
           controller.animateTo(
             tamanoPanelColapsado,
             duration: const Duration(milliseconds: 180),
@@ -1915,4 +2196,3 @@ class _HomeAdministradorState extends State<HomeAdministrador>
     }
   }
 }
-

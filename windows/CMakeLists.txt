@@ -1,5 +1,8 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
+# Firebase Windows todavia trae un CMakeLists viejo; esto evita que falle con
+# versiones modernas de CMake cuando se incluye ese SDK.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 project(RutaCity LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change

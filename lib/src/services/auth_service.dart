@@ -5,6 +5,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
   static const String _usuarioCacheKey = "usuario_cache";
+  static const String backend =
+      "https://apirutacity.com"; // Cambia esto por tu URL real
+
+  static Map<String, dynamic> _normalizarUsuario(dynamic data) {
+    if (data is! Map) return {};
+    var usuario = Map<String, dynamic>.from(data);
+
+    if (usuario["data"] is Map) {
+      usuario = Map<String, dynamic>.from(usuario["data"] as Map);
+    }
+
+    if (usuario["usuario"] is Map) {
+      usuario = Map<String, dynamic>.from(usuario["usuario"] as Map);
+    }
+
+    return usuario;
+  }
 
   // Guardar tokens
   static Future<void> guardarTokens(
@@ -48,12 +65,12 @@ class AuthService {
       if (token == null) return null;
 
       final response = await http.get(
-        Uri.parse("http://192.168.100.55:3000/api/usuarios/perfil"),
+        Uri.parse("$backend/api/usuarios/perfil"),
         headers: {"Authorization": "Bearer $token"},
       );
 
       if (response.statusCode == 200) {
-        final usuario = Map<String, dynamic>.from(jsonDecode(response.body));
+        final usuario = _normalizarUsuario(jsonDecode(response.body));
         await guardarUsuarioCache(usuario);
         return usuario;
       }
@@ -94,7 +111,7 @@ class AuthService {
       if (foto != null) body["foto"] = foto;
 
       final response = await http.put(
-        Uri.parse("http://192.168.100.55:3000/api/usuarios/perfil"),
+        Uri.parse("$backend/api/usuarios/perfil"),
         headers: {
           "Content-Type": "application/json",
           "Authorization": "Bearer $token",
@@ -103,7 +120,7 @@ class AuthService {
       );
 
       if (response.statusCode == 200) {
-        final usuario = Map<String, dynamic>.from(jsonDecode(response.body));
+        final usuario = _normalizarUsuario(jsonDecode(response.body));
         await guardarUsuarioCache(usuario);
         return usuario;
       }
@@ -132,7 +149,7 @@ class AuthService {
       if (refreshToken == null) return false;
 
       final response = await http.post(
-        Uri.parse("http://192.168.100.55:3000/api/usuarios/refresh"),
+        Uri.parse("$backend/api/usuarios/refresh"),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"token": refreshToken}),
       );
@@ -156,7 +173,7 @@ class AuthService {
   static Future<bool> hayConexionBackend() async {
     try {
       final response = await http
-          .get(Uri.parse("http://192.168.100.55:3000/conexion"))
+          .get(Uri.parse("$backend/conexion"))
           .timeout(const Duration(seconds: 3));
 
       return response.statusCode == 200;
@@ -179,5 +196,12 @@ class AuthService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Limpiar sesión completa (tokens + usuario cache)
+  static Future<void> limpiarSesion() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_usuarioCacheKey);
+    await limpiarTokens();
   }
 }

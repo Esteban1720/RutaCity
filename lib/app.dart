@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:rutacity/src/config/app_theme.dart';
 import 'package:rutacity/src/screens/autenticacion.dart';
 import 'package:rutacity/src/screens/editarperfil.dart';
 import 'package:rutacity/src/screens/home_administrador.dart';
@@ -18,7 +17,13 @@ class MyApp extends StatelessWidget {
       title: 'RutaCity',
       debugShowCheckedModeBanner: false,
       initialRoute: '/auth',
-      theme: AppTheme.temaPrincipal(),
+      theme: ThemeData(
+        brightness: Brightness.light,
+        primaryColor: Color.fromARGB(189, 255, 145, 0),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color.fromARGB(255, 143, 143, 143),
+        ),
+      ),
       onGenerateRoute: (RouteSettings settings) {
         return MaterialPageRoute(
           builder: (BuildContext context) {
@@ -34,7 +39,11 @@ class MyApp extends StatelessWidget {
               case '/home_conductor':
                 return const HomeConductor();
               case '/editarperfil':
-                return const EditarPerfil();
+                final args = settings.arguments;
+                final usuarioArg = args is Map<String, dynamic>
+                    ? args['usuario'] as Map<String, dynamic>?
+                    : null;
+                return EditarPerfil(usuario: usuarioArg);
               case '/recorrido_activo':
                 return _crearPantallaRecorrido(settings.arguments);
               case '/error':

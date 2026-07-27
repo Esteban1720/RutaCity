@@ -3,11 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:rutacity/src/components/image_picker_widget.dart';
-import 'package:rutacity/src/config/app_routes.dart';
 import 'package:rutacity/src/services/auth_service.dart';
 
 class EditarPerfil extends StatefulWidget {
-  const EditarPerfil({super.key});
+  final Map<String, dynamic>? usuario;
+
+  const EditarPerfil({super.key, this.usuario});
 
   @override
   State<EditarPerfil> createState() => _EditarPerfilState();
@@ -26,7 +27,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
   @override
   void initState() {
     super.initState();
-    _cargarPerfil();
+    if (widget.usuario != null) {
+      _llenarPerfilDesdeUsuario(widget.usuario!);
+    } else {
+      _cargarPerfil();
+    }
   }
 
   @override
@@ -177,14 +182,14 @@ class _EditarPerfilState extends State<EditarPerfil> {
     if (!mounted) return;
 
     if (usuario == null) {
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        AppRoutes.auth,
-        (route) => false,
-      );
+      Navigator.pushNamedAndRemoveUntil(context, '/auth', (route) => false);
       return;
     }
 
+    _llenarPerfilDesdeUsuario(usuario);
+  }
+
+  void _llenarPerfilDesdeUsuario(Map<String, dynamic> usuario) {
     final nombre = usuario["nombre"];
     final foto = usuario["foto"];
     final email = usuario["email"];

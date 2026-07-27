@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:rutacity/src/components/image_picker_widget.dart';
+import 'package:rutacity/src/services/auth_service.dart';
 
 class RegisterScreens extends StatefulWidget {
   const RegisterScreens({super.key});
@@ -23,7 +24,6 @@ class _RegisterScreensState extends State<RegisterScreens> {
   bool _loading = false;
   File? imageFile;
   String? imageUrl;
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -271,7 +271,7 @@ class _RegisterScreensState extends State<RegisterScreens> {
       const String perfilIdApi = '7726bb2d-023e-4838-845e-045cac6bc2ec';
 
       final response = await http.post(
-        Uri.parse('http://192.168.100.55:3000/api/usuarios'),
+        Uri.parse('${AuthService.backend}/api/usuarios'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'email': emailController.text,

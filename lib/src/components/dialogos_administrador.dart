@@ -10,19 +10,20 @@ class DialogoVehiculoData {
 
 class DialogosAdministrador {
   static Future<String?> mostrarGuardarRuta(BuildContext context) async {
-    final nombreController = TextEditingController();
+    String nombre = "";
 
     final resultado = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: Colors.transparent,
+          backgroundColor: const Color.fromARGB(110, 255, 153, 0),
           title: const Text("Guardar ruta"),
-          content: TextField(
-            controller: nombreController,
+          content: TextFormField(
+            initialValue: nombre,
+            onChanged: (value) => nombre = value,
             decoration: InputDecoration(
               hintText: "Nombre de la ruta",
-              hintStyle: const TextStyle(color: Colors.grey),
+              hintStyle: const TextStyle(color: Colors.white),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(20),
               ),
@@ -33,56 +34,83 @@ class DialogosAdministrador {
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text(
                 "Cancelar",
-                style: TextStyle(color: Colors.grey),
+                style: TextStyle(color: Colors.white),
               ),
             ),
             TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, nombreController.text.trim()),
-              child: const Text("Guardar"),
+              onPressed: () => Navigator.pop(dialogContext, nombre.trim()),
+              child: const Text(
+                "Guardar",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         );
       },
     );
 
-    nombreController.dispose();
     return resultado;
   }
 
   static Future<DialogoVehiculoData?> mostrarCrearVehiculo(
     BuildContext context,
   ) async {
-    final placaController = TextEditingController();
-    final marcaController = TextEditingController();
-    final modeloController = TextEditingController();
+    String placa = "";
+    String marca = "";
+    String modelo = "";
 
     final resultado = await showDialog<DialogoVehiculoData>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
+          backgroundColor: const Color.fromARGB(110, 255, 153, 0),
           title: const Text("Crear vehículo"),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: placaController,
+                TextFormField(
+                  initialValue: placa,
                   textCapitalization: TextCapitalization.characters,
+                  onChanged: (value) => placa = value,
                   decoration: const InputDecoration(
                     labelText: "Placa",
                     hintText: "ABC-123",
+                    hintStyle: TextStyle(color: Colors.grey),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: marcaController,
-                  decoration: const InputDecoration(labelText: "Marca"),
+                TextFormField(
+                  initialValue: marca,
+                  onChanged: (value) => marca = value,
+                  decoration: const InputDecoration(
+                    labelText: "Marca",
+                    hintStyle: TextStyle(color: Colors.grey),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: modeloController,
-                  decoration: const InputDecoration(labelText: "Modelo"),
+                TextFormField(
+                  initialValue: modelo,
+                  onChanged: (value) => modelo = value,
+                  decoration: const InputDecoration(
+                    labelText: "Modelo",
+                    hintStyle: TextStyle(color: Colors.grey),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -90,33 +118,36 @@ class DialogosAdministrador {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text("Cancelar"),
+              child: const Text(
+                "Cancelar",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
             TextButton(
               onPressed: () {
-                final placa = placaController.text.trim().toUpperCase();
-                final marca = marcaController.text.trim();
-                final modelo = modeloController.text.trim();
+                final placaValue = placa.trim().toUpperCase();
+                final marcaValue = marca.trim();
+                final modeloValue = modelo.trim();
 
                 Navigator.pop(
                   dialogContext,
                   DialogoVehiculoData(
-                    placa: placa,
-                    marca: marca.isEmpty ? null : marca,
-                    modelo: modelo.isEmpty ? null : modelo,
+                    placa: placaValue,
+                    marca: marcaValue.isEmpty ? null : marcaValue,
+                    modelo: modeloValue.isEmpty ? null : modeloValue,
                   ),
                 );
               },
-              child: const Text("Guardar"),
+              child: const Text(
+                "Guardar",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         );
       },
     );
 
-    placaController.dispose();
-    marcaController.dispose();
-    modeloController.dispose();
     return resultado;
   }
 
@@ -124,42 +155,62 @@ class DialogosAdministrador {
     BuildContext context,
     Map<String, dynamic> vehiculo,
   ) async {
-    final placaController = TextEditingController(
-      text: (vehiculo["placa"] ?? "").toString(),
-    );
-    final marcaController = TextEditingController(
-      text: (vehiculo["marca"] ?? "").toString(),
-    );
-    final modeloController = TextEditingController(
-      text: (vehiculo["modelo"] ?? "").toString(),
-    );
+    String placa = (vehiculo["placa"] ?? "").toString();
+    String marca = (vehiculo["marca"] ?? "").toString();
+    String modelo = (vehiculo["modelo"] ?? "").toString();
 
     final resultado = await showDialog<DialogoVehiculoData>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
+          backgroundColor: const Color.fromARGB(110, 255, 153, 0),
           title: const Text("Editar vehículo"),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: placaController,
+                TextFormField(
+                  initialValue: placa,
                   textCapitalization: TextCapitalization.characters,
+                  onChanged: (value) => placa = value,
                   decoration: const InputDecoration(
                     labelText: "Placa",
                     hintText: "ABC-123",
+                    hintStyle: TextStyle(color: Colors.grey),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: marcaController,
-                  decoration: const InputDecoration(labelText: "Marca"),
+                TextFormField(
+                  initialValue: marca,
+                  onChanged: (value) => marca = value,
+                  decoration: const InputDecoration(
+                    labelText: "Marca",
+                    hintStyle: TextStyle(color: Colors.grey),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: modeloController,
-                  decoration: const InputDecoration(labelText: "Modelo"),
+                TextFormField(
+                  initialValue: modelo,
+                  onChanged: (value) => modelo = value,
+                  decoration: const InputDecoration(
+                    labelText: "Modelo",
+                    hintStyle: TextStyle(color: Colors.grey),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -167,33 +218,36 @@ class DialogosAdministrador {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text("Cancelar"),
+              child: const Text(
+                "Cancelar",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
             TextButton(
               onPressed: () {
-                final placa = placaController.text.trim().toUpperCase();
-                final marca = marcaController.text.trim();
-                final modelo = modeloController.text.trim();
+                final placaValue = placa.trim().toUpperCase();
+                final marcaValue = marca.trim();
+                final modeloValue = modelo.trim();
 
                 Navigator.pop(
                   dialogContext,
                   DialogoVehiculoData(
-                    placa: placa,
-                    marca: marca.isEmpty ? null : marca,
-                    modelo: modelo.isEmpty ? null : modelo,
+                    placa: placaValue,
+                    marca: marcaValue.isEmpty ? null : marcaValue,
+                    modelo: modeloValue.isEmpty ? null : modeloValue,
                   ),
                 );
               },
-              child: const Text("Guardar"),
+              child: const Text(
+                "Guardar",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         );
       },
     );
 
-    placaController.dispose();
-    marcaController.dispose();
-    modeloController.dispose();
     return resultado;
   }
 
@@ -204,35 +258,84 @@ class DialogosAdministrador {
     return showDialog<String>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text("Detalle del vehículo"),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text("Placa: ${vehiculo["placa"] ?? "Sin placa"}"),
-              const SizedBox(height: 8),
-              Text("Marca: ${vehiculo["marca"] ?? "Sin marca"}"),
-              const SizedBox(height: 8),
-              Text("Modelo: ${vehiculo["modelo"] ?? "Sin modelo"}"),
-              const SizedBox(height: 8),
-              Text("ID: ${vehiculo["id"] ?? "Sin ID"}"),
-            ],
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 40,
+            vertical: 24,
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, "editar"),
-              child: const Text("Editar"),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color.fromARGB(110, 255, 153, 0),
+              borderRadius: BorderRadius.circular(12),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, "eliminar"),
-              child: const Text("Eliminar"),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8.0),
+                  child: Text(
+                    "Detalle del vehículo",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+
+                Text(
+                  "Placa: ${vehiculo["placa"] ?? "Sin placa"}",
+                  style: const TextStyle(color: Colors.white),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "Marca: ${vehiculo["marca"] ?? "Sin marca"}",
+                  style: const TextStyle(color: Colors.white),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "Modelo: ${vehiculo["modelo"] ?? "Sin modelo"}",
+                  style: const TextStyle(color: Colors.white),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "ID: ${vehiculo["id"] ?? "Sin ID"}",
+                  style: const TextStyle(color: Colors.white),
+                ),
+
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, "editar"),
+                      child: const Text(
+                        "Editar",
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, "eliminar"),
+                      child: const Text(
+                        "Eliminar",
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text(
+                        "Cerrar",
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text("Cerrar"),
-            ),
-          ],
+          ),
         );
       },
     );
@@ -243,16 +346,23 @@ class DialogosAdministrador {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
+          backgroundColor: const Color.fromARGB(110, 255, 153, 0),
           title: const Text("Eliminar vehículo"),
           content: const Text("¿Seguro que quieres eliminar este vehículo?"),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text("Cancelar"),
+              child: const Text(
+                "Cancelar",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text("Eliminar"),
+              child: const Text(
+                "Eliminar",
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         );

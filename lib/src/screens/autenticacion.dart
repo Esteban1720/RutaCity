@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:rutacity/src/config/app_routes.dart';
 import 'package:rutacity/src/services/auth_service.dart';
 
 class Autenticacion extends StatefulWidget {
@@ -27,7 +26,7 @@ class _AutenticacionState extends State<Autenticacion> {
     if (!mounted) return;
 
     if (!hayConexion) {
-      Navigator.pushReplacementNamed(context, AppRoutes.error);
+      Navigator.pushReplacementNamed(context, '/error');
       return;
     }
 
@@ -37,12 +36,12 @@ class _AutenticacionState extends State<Autenticacion> {
 
     if (usuario != null) {
       if (usuario['tipo_de_usuario'] == 'administrador') {
-        Navigator.pushReplacementNamed(context, AppRoutes.homeAdministrador);
+        Navigator.pushReplacementNamed(context, '/home_administrador');
       } else {
-        Navigator.pushReplacementNamed(context, AppRoutes.homeConductor);
+        Navigator.pushReplacementNamed(context, '/home_conductor');
       }
     } else {
-      Navigator.pushReplacementNamed(context, AppRoutes.login);
+      Navigator.pushReplacementNamed(context, '/login');
     }
   }
 }

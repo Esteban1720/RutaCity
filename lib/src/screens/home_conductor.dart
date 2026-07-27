@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
+
 import 'package:rutacity/src/components/endrawer_menu.dart';
-import 'package:rutacity/src/config/app_routes.dart';
 import 'package:rutacity/src/services/apis_service.dart';
 import 'package:rutacity/src/services/auth_service.dart';
 
@@ -11,7 +12,8 @@ class HomeConductor extends StatefulWidget {
   State<HomeConductor> createState() => _HomeConductorState();
 }
 
-class _HomeConductorState extends State<HomeConductor> {
+class _HomeConductorState extends State<HomeConductor>
+    with WidgetsBindingObserver {
   Map<String, dynamic>? usuario;
   List<Map<String, dynamic>> vehiculos = [];
   List<Map<String, dynamic>> rutas = [];
@@ -19,19 +21,50 @@ class _HomeConductorState extends State<HomeConductor> {
   Map<String, dynamic>? vehiculoSeleccionado;
   Map<String, dynamic>? rutaSeleccionada;
   bool cargandoDatos = true;
+  bool _finalizandoEmergencia = false;
+  Timer? _rutasRefreshTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _cargarPantalla();
+
+    // Refrescar rutas periódicamente para detectar cambios hechos desde
+    // otros dispositivos sin necesidad de relogin.
+    _rutasRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) {
+        cargarRutas();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _rutasRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Cuando la app vuelve al foreground, recargar rutas.
+      cargarRutas();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final nombre = usuario?['nombre'];
+    final textoNombre = nombre is String && nombre.isNotEmpty
+        ? nombre
+        : 'Cargando...';
+
     return PopScope(
       canPop: false,
       child: Scaffold(
-        endDrawer: const EndrawerMenu(),
+        endDrawer: EndrawerMenu(usuario: usuario),
         appBar: AppBar(
           automaticallyImplyLeading: false,
           backgroundColor: const Color.fromARGB(255, 255, 225, 182),
@@ -51,16 +84,45 @@ class _HomeConductorState extends State<HomeConductor> {
                   ),
                 ),
                 child: SafeArea(
-                  child: ListView(
-                    padding: const EdgeInsets.all(16),
+                  child: Column(
                     children: [
-                      _buildResumenCard(),
                       const SizedBox(height: 16),
-                      _buildVehiculoCard(),
+                      Center(
+                        child: Text(
+                          'Conductor $textoNombre',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                       const SizedBox(height: 16),
-                      _buildRutaCard(),
-                      const SizedBox(height: 28),
-                      _buildBotonRecorrido(),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          children: [
+                            _buildResumenCard(),
+                            const SizedBox(height: 16),
+                            _buildVehiculoCard(),
+                            const SizedBox(height: 16),
+                            _buildRutaCard(),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 16,
+                        ),
+                        child: Column(
+                          children: [
+                            _buildBotonRecorrido(),
+                            const SizedBox(height: 12),
+                            _buildBotonEmergencia(),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -70,20 +132,9 @@ class _HomeConductorState extends State<HomeConductor> {
   }
 
   Widget _buildTituloAppBar() {
-    final nombre = usuario?['nombre'];
-    final textoNombre = nombre is String && nombre.isNotEmpty
-        ? nombre
-        : 'Cargando...';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Servicio de transporte', style: TextStyle(fontSize: 22)),
-        Text(
-          'Conductor: $textoNombre',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-      ],
+    return const Text(
+      'Servicio de Recoleccion',
+      style: TextStyle(fontSize: 22),
     );
   }
 
@@ -282,22 +333,17 @@ class _HomeConductorState extends State<HomeConductor> {
 
   Widget _buildBotonRecorrido() {
     final recorrido = _recorridoDeRutaSeleccionada();
-    final rutaFinalizada = recorrido != null && _recorridoFinalizado(recorrido);
     final recorridoEnCurso = recorrido != null && _recorridoActivo(recorrido);
 
     String textoBoton = 'Iniciar recorrido';
-    if (rutaFinalizada) {
-      textoBoton = 'Ruta finalizada';
-    } else if (recorridoEnCurso) {
+    if (recorridoEnCurso) {
       textoBoton = 'Continuar recorrido';
     }
 
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton(
-        onPressed: _puedeIniciarRecorrido() && !_rutaFinalizada()
-            ? _iniciarRecorrido
-            : null,
+        onPressed: _puedeIniciarRecorrido() ? _iniciarRecorrido : null,
         style: ElevatedButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 16),
           backgroundColor: const Color.fromARGB(255, 32, 146, 70),
@@ -308,6 +354,33 @@ class _HomeConductorState extends State<HomeConductor> {
         child: Text(
           textoBoton,
           style: const TextStyle(color: Colors.white, fontSize: 16),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBotonEmergencia() {
+    final tieneRecorridoActivo = _ultimoRecorridoActivo() != null;
+
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: tieneRecorridoActivo && !_finalizandoEmergencia
+            ? _finalizarRecorridoEmergencia
+            : null,
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          backgroundColor: const Color.fromARGB(255, 208, 43, 38),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ),
+        child: Text(
+          _finalizandoEmergencia
+              ? 'Finalizando recorrido...'
+              : 'Emergencia: finalizar recorrido activo',
+          style: const TextStyle(color: Colors.white, fontSize: 16),
+          textAlign: TextAlign.center,
         ),
       ),
     );
@@ -385,13 +458,17 @@ class _HomeConductorState extends State<HomeConductor> {
     final rutaId = _rutaSeleccionadaId();
     if (rutaId == null) return null;
 
+    // Primero buscar si hay un recorrido ACTIVO para la ruta seleccionada
     for (final recorrido in recorridos.reversed) {
       final recorridoRutaId = recorrido['ruta_id'];
       if (recorridoRutaId is String && recorridoRutaId == rutaId) {
-        return recorrido;
+        if (_recorridoActivo(recorrido)) {
+          return recorrido;
+        }
       }
     }
 
+    // No hay recorridos activos: permitir iniciar uno nuevo
     return null;
   }
 
@@ -540,7 +617,6 @@ class _HomeConductorState extends State<HomeConductor> {
 
   Future<void> _iniciarRecorrido() async {
     if (!_puedeIniciarRecorrido()) return;
-    if (_rutaFinalizada()) return;
 
     final recorridoExistente = _recorridoDeRutaSeleccionada();
 
@@ -593,11 +669,7 @@ class _HomeConductorState extends State<HomeConductor> {
 
     if (data == null) {
       if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          AppRoutes.auth,
-          (route) => false,
-        );
+        Navigator.pushNamedAndRemoveUntil(context, '/auth', (route) => false);
       }
       return;
     }
@@ -657,6 +729,86 @@ class _HomeConductorState extends State<HomeConductor> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Error cargando recorridos: $e')));
+    }
+  }
+
+  Future<void> _finalizarRecorridoEmergencia() async {
+    final recorridoActivo = _ultimoRecorridoActivo();
+    if (recorridoActivo == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No hay ningún recorrido activo.')),
+      );
+      return;
+    }
+
+    final recorridoId = recorridoActivo['id'];
+    if (recorridoId is! String || recorridoId.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('El recorrido activo no tiene ID válido.'),
+        ),
+      );
+      return;
+    }
+
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Confirmar emergencia'),
+          content: const Text(
+            '¿Deseas finalizar el recorrido activo ahora? Esta acción no se puede deshacer.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Finalizar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmado != true) return;
+
+    setState(() {
+      _finalizandoEmergencia = true;
+    });
+
+    try {
+      final exito = await ApiService.finalizarRecorrido(recorridoId);
+      if (!mounted) return;
+
+      if (exito) {
+        await cargarRecorridos();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Recorrido activo finalizado correctamente.'),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Error al finalizar el recorrido activo.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error de emergencia: $e')));
+    } finally {
+      if (!mounted) return;
+      setState(() {
+        _finalizandoEmergencia = false;
+      });
     }
   }
 }
